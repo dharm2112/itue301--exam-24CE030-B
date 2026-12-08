@@ -1,15 +1,9 @@
 const mongoose = require("mongoose");
-
-const timeSlots = [
-  "09:00",
-  "09:30",
-  "10:00",
-  "10:30",
-  "11:00",
-  "11:30",
-  "12:00",
-  "12:30",
-];
+const {
+  APPOINTMENT_STATUSES,
+  TIME_SLOTS,
+  VISIT_TYPES,
+} = require("../config/appointmentOptions");
 
 const appointmentSchema = new mongoose.Schema(
   {
@@ -37,22 +31,16 @@ const appointmentSchema = new mongoose.Schema(
     timeSlot: {
       type: String,
       required: true,
-      enum: timeSlots,
+      enum: TIME_SLOTS,
     },
     visitType: {
       type: String,
       required: true,
-      enum: ["in-person", "video"],
+      enum: VISIT_TYPES,
     },
     status: {
       type: String,
-      enum: [
-        "booked",
-        "checked-in",
-        "in-consultation",
-        "completed",
-        "cancelled",
-      ],
+      enum: APPOINTMENT_STATUSES,
       default: "booked",
       required: true,
     },

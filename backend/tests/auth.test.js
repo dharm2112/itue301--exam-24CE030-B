@@ -28,6 +28,7 @@ test("patient registration rejects an invalid email before database access", asy
         name: "MediSlot Student",
         email: "not-an-email",
         password: "password123",
+        phone: "9876543210",
       },
     },
     res,
@@ -46,6 +47,7 @@ test("patient registration requires a password of at least eight characters", as
         name: "MediSlot Student",
         email: "student@example.com",
         password: "short",
+        phone: "9876543210",
       },
     },
     res,
@@ -72,6 +74,7 @@ test("public registration assigns the patient role even if a doctor role is subm
           name: "MediSlot Student",
           email: "student@example.com",
           password: "password123",
+          phone: "9876543210",
           role: "doctor",
         },
       },
@@ -79,9 +82,12 @@ test("public registration assigns the patient role even if a doctor role is subm
     );
 
     assert.equal(res.statusCode, 201);
+    assert.equal(res.body.success, true);
     assert.equal(res.body.user.role, "patient");
     assert.equal(res.body.user.password, undefined);
-    assert.equal(jwt.verify(res.body.token, "unit-test-secret").role, "patient");
+    const tokenPayload = jwt.verify(res.body.token, "unit-test-secret");
+    assert.equal(tokenPayload.role, "patient");
+    assert.equal(tokenPayload.id, res.body.user.id);
   } finally {
     User.prototype.save = originalSave;
     if (originalSecret === undefined) {
@@ -207,6 +213,7 @@ test("protected endpoints accept a valid bearer token", () => {
     });
 
     assert.equal(nextCalled, true);
+    assert.deepEqual(req.user, { id: "doctor-id", role: "doctor" });
     assert.deepEqual(req.auth, { userId: "doctor-id", role: "doctor" });
   } finally {
     if (originalSecret === undefined) {

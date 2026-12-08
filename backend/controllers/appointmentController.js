@@ -1,25 +1,23 @@
 const { randomUUID } = require("node:crypto");
 const mongoose = require("mongoose");
+const {
+  APPOINTMENT_STATUSES,
+} = require("../config/appointmentOptions");
 const Appointment = require("../models/Appointment");
 const Doctor = require("../models/Doctor");
 
-const timeSlots = new Set([
-  "09:00",
-  "09:30",
-  "10:00",
-  "10:30",
-  "11:00",
-  "11:30",
-  "12:00",
-  "12:30",
-]);
-const visitTypes = new Set(["in-person", "video"]);
+const nextStatus = {
+  booked: "checked-in",
+  "checked-in": "in-consultation",
+  "in-consultation": "completed",
+};
 
 const serializeAppointment = (appointment, doctor = appointment.doctor) => ({
   _id: appointment._id.toString(),
   appointmentNo: appointment.appointmentNo,
   doctorId: doctor._id.toString(),
   doctorName: doctor.user.name,
+  doctorSpecialty: doctor.specialty,
   date: appointment.date,
   timeSlot: appointment.timeSlot,
   visitType: appointment.visitType,
@@ -28,15 +26,16 @@ const serializeAppointment = (appointment, doctor = appointment.doctor) => ({
 });
 
 const getMyAppointments = async (req, res) => {
-  const appointments = await Appointment.find({ patient: req.auth.userId })
+  const appointments = await Appointment.find({ patient: req.user.id })
     .populate({
       path: "doctor",
       select: "user specialty consultationFee",
       populate: { path: "user", select: "name" },
     })
-    .sort({ date: 1, timeSlot: 1 });
+    .sort({ createdAt: -1 });
 
   return res.status(200).json({
+    success: true,
     appointments: appointments.map((appointment) =>
       serializeAppointment(appointment),
     ),
@@ -44,42 +43,18 @@ const getMyAppointments = async (req, res) => {
 };
 
 const bookAppointment = async (req, res) => {
-  const { doctorId, date, timeSlot, visitType } = req.body ?? {};
-
-  if (!mongoose.isValidObjectId(doctorId)) {
-    return res.status(400).json({ message: "Select a valid doctor." });
-  }
-
-  if (
-    typeof date !== "string" ||
-    !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
-    Number.isNaN(Date.parse(`${date}T00:00:00.000Z`)) ||
-    new Date(`${date}T00:00:00.000Z`).toISOString().slice(0, 10) !== date
-  ) {
-    return res.status(400).json({ message: "Select a valid appointment date." });
-  }
-
-  if (date < new Date().toISOString().slice(0, 10)) {
-    return res
-      .status(400)
-      .json({ message: "Appointment date cannot be in the past." });
-  }
-
-  if (!timeSlots.has(timeSlot)) {
-    return res.status(400).json({ message: "Select a valid time slot." });
-  }
-
-  if (!visitTypes.has(visitType)) {
-    return res.status(400).json({ message: "Select a valid visit type." });
-  }
-
-  const doctor = await Doctor.findOne({ _id: doctorId, active: true }).populate(
-    "user",
-    "name",
-  );
+  const { doctorId, date, timeSlot, visitType } = req.appointmentInput;
+  const doctor = await Doctor.findOne({
+    _id: doctorId,
+    active: true,
+    isAvailable: { $ne: false },
+  }).populate("user", "name");
 
   if (!doctor) {
-    return res.status(404).json({ message: "The selected doctor is unavailable." });
+    return res.status(404).json({
+      success: false,
+      message: "The selected doctor is unavailable.",
+    });
   }
 
   const existingAppointment = await Appointment.exists({
@@ -90,7 +65,10 @@ const bookAppointment = async (req, res) => {
   });
 
   if (existingAppointment) {
-    return res.status(409).json({ message: "That appointment slot is already taken." });
+    return res.status(409).json({
+      success: false,
+      message: "That appointment slot is already taken.",
+    });
   }
 
   const fee = Math.round(
@@ -100,7 +78,7 @@ const bookAppointment = async (req, res) => {
   try {
     const appointment = await Appointment.create({
       appointmentNo: `MS-${randomUUID().replace(/-/g, "").toUpperCase()}`,
-      patient: req.auth.userId,
+      patient: req.user.id,
       doctor: doctor._id,
       date,
       timeSlot,
@@ -109,11 +87,15 @@ const bookAppointment = async (req, res) => {
     });
 
     return res.status(201).json({
+      success: true,
       appointment: serializeAppointment(appointment, doctor),
     });
   } catch (error) {
     if (error.code === 11000) {
-      return res.status(409).json({ message: "That appointment slot is already taken." });
+      return res.status(409).json({
+        success: false,
+        message: "That appointment slot is already taken.",
+      });
     }
 
     throw error;
@@ -122,34 +104,99 @@ const bookAppointment = async (req, res) => {
 
 const cancelAppointment = async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) {
-    return res.status(400).json({ message: "Invalid appointment id." });
+    return res
+      .status(400)
+      .json({ success: false, message: "Invalid appointment id." });
   }
 
-  const appointment = await Appointment.findOne({
-    _id: req.params.id,
-    patient: req.auth.userId,
-  }).populate({
-    path: "doctor",
-    select: "user specialty consultationFee",
-    populate: { path: "user", select: "name" },
-  });
+  const appointment = await Appointment.findById(req.params.id);
 
   if (!appointment) {
-    return res.status(404).json({ message: "Appointment not found." });
+    return res
+      .status(404)
+      .json({ success: false, message: "Appointment not found." });
+  }
+
+  if (appointment.patient.toString() !== req.user.id) {
+    return res.status(403).json({
+      success: false,
+      message: "You can only cancel your own appointments.",
+    });
   }
 
   if (appointment.status !== "booked") {
-    return res
-      .status(409)
-      .json({ message: "Only booked appointments can be cancelled." });
+    return res.status(409).json({
+      success: false,
+      message: "Only booked appointments can be cancelled.",
+    });
   }
 
   appointment.status = "cancelled";
   appointment.slotReserved = false;
   await appointment.save();
+  await appointment.populate({
+    path: "doctor",
+    select: "user specialty consultationFee",
+    populate: { path: "user", select: "name" },
+  });
 
   return res.status(200).json({
+    success: true,
     appointment: serializeAppointment(appointment),
+  });
+};
+
+const updateAppointmentStatus = async (req, res) => {
+  const { status } = req.body ?? {};
+
+  if (!APPOINTMENT_STATUSES.includes(status) || status === "cancelled") {
+    return res.status(400).json({
+      success: false,
+      message: "Select a valid appointment status.",
+    });
+  }
+
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return res
+      .status(400)
+      .json({ success: false, message: "Invalid appointment id." });
+  }
+
+  const doctor = await Doctor.findOne({
+    user: req.user.id,
+    active: true,
+  }).populate("user", "name");
+
+  if (!doctor) {
+    return res
+      .status(404)
+      .json({ success: false, message: "Doctor profile not found." });
+  }
+
+  const appointment = await Appointment.findOne({
+    _id: req.params.id,
+    doctor: doctor._id,
+  });
+
+  if (!appointment) {
+    return res
+      .status(404)
+      .json({ success: false, message: "Appointment not found." });
+  }
+
+  if (nextStatus[appointment.status] !== status) {
+    return res.status(409).json({
+      success: false,
+      message: "That appointment status transition is not allowed.",
+    });
+  }
+
+  appointment.status = status;
+  await appointment.save();
+
+  return res.status(200).json({
+    success: true,
+    appointment: serializeAppointment(appointment, doctor),
   });
 };
 
@@ -158,4 +205,5 @@ module.exports = {
   cancelAppointment,
   getMyAppointments,
   serializeAppointment,
+  updateAppointmentStatus,
 };

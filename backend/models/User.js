@@ -18,6 +18,12 @@ const userSchema = new mongoose.Schema(
       trim: true,
       maxlength: 254,
     },
+    phone: {
+      type: String,
+      trim: true,
+      minlength: 7,
+      maxlength: 20,
+    },
     password: {
       type: String,
       required: true,

@@ -36,11 +36,12 @@ export function AuthProvider({ children }) {
     return setAuthenticatedUser(data, setAuth)
   }, [])
 
-  const register = useCallback(async ({ name, email, password }) => {
+  const register = useCallback(async ({ name, email, password, phone }) => {
     const { data } = await api.post('/auth/register', {
       name,
       email,
       password,
+      phone,
     })
 
     return setAuthenticatedUser(data, setAuth)

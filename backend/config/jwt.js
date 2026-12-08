@@ -12,7 +12,7 @@ const getJwtSecret = () => {
 
 const createAuthToken = (user) =>
   jwt.sign(
-    { role: user.role },
+    { id: user._id.toString(), role: user.role },
     getJwtSecret(),
     { subject: user._id.toString(), expiresIn: "1h" },
   );

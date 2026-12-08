@@ -8,6 +8,7 @@ function LoginPage() {
     name: '',
     email: '',
     password: '',
+    phone: '',
   })
   const [errors, setErrors] = useState({})
   const [serverError, setServerError] = useState('')
@@ -31,6 +32,13 @@ function LoginPage() {
 
     if (isRegistering && form.name.trim().length < 2) {
       nextErrors.name = 'Enter your name (at least 2 characters).'
+    }
+
+    if (
+      isRegistering &&
+      !/^\+?[0-9][0-9()\-\s]{6,19}$/.test(form.phone.trim())
+    ) {
+      nextErrors.phone = 'Enter a valid phone number.'
     }
 
     if (!email) {
@@ -62,6 +70,7 @@ function LoginPage() {
             name: form.name.trim(),
             email,
             password: form.password,
+            phone: form.phone.trim(),
           })
         : await login({ email, password: form.password })
 
@@ -168,6 +177,29 @@ function LoginPage() {
               {errors.name && (
                 <span className="field-error" id="login-name-error">
                   {errors.name}
+                </span>
+              )}
+            </label>
+          )}
+
+          {isRegistering && (
+            <label className="field">
+              <span>Phone number</span>
+              <input
+                autoComplete="tel"
+                name="phone"
+                onChange={updateField}
+                placeholder="Your phone number"
+                type="tel"
+                value={form.phone}
+                aria-invalid={Boolean(errors.phone)}
+                aria-describedby={
+                  errors.phone ? 'login-phone-error' : undefined
+                }
+              />
+              {errors.phone && (
+                <span className="field-error" id="login-phone-error">
+                  {errors.phone}
                 </span>
               )}
             </label>

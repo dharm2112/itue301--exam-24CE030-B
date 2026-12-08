@@ -7,6 +7,7 @@ const {
   bookAppointment,
   cancelAppointment,
   getMyAppointments,
+  updateAppointmentStatus,
 } = require("../controllers/appointmentController");
 
 const createResponse = () => ({
@@ -33,7 +34,7 @@ const makeDoctor = () => ({
   consultationFee: 501,
 });
 
-test("lists the signed-in patient's appointments", async (t) => {
+test("lists the signed-in patient's appointments newest first", async (t) => {
   const doctor = makeDoctor();
   const appointment = {
     _id: new mongoose.Types.ObjectId(),
@@ -49,7 +50,8 @@ test("lists the signed-in patient's appointments", async (t) => {
     populate() {
       return this;
     },
-    sort() {
+    sort(sortOrder) {
+      assert.deepEqual(sortOrder, { createdAt: -1 });
       return Promise.resolve([appointment]);
     },
   };
@@ -60,11 +62,12 @@ test("lists the signed-in patient's appointments", async (t) => {
   });
 
   const res = createResponse();
-  await getMyAppointments({ auth: { userId: "patient-id" } }, res);
+  await getMyAppointments({ user: { id: "patient-id" } }, res);
 
   assert.equal(res.statusCode, 200);
   assert.equal(res.body.appointments[0].appointmentNo, "MS-TEST001");
   assert.equal(res.body.appointments[0].doctorName, "Dr. Test");
+  assert.equal(res.body.success, true);
 });
 
 test("calculates video consultation fees on the server when booking", async (t) => {
@@ -83,8 +86,8 @@ test("calculates video consultation fees on the server when booking", async (t) 
   const res = createResponse();
   await bookAppointment(
     {
-      auth: { userId: "patient-id" },
-      body: {
+      user: { id: "patient-id" },
+      appointmentInput: {
         doctorId: doctor._id.toString(),
         date: futureDate,
         timeSlot: "09:30",
@@ -113,8 +116,8 @@ test("rejects an already-reserved appointment slot", async (t) => {
   const res = createResponse();
   await bookAppointment(
     {
-      auth: { userId: "patient-id" },
-      body: {
+      user: { id: "patient-id" },
+      appointmentInput: {
         doctorId: doctor._id.toString(),
         date: futureDate,
         timeSlot: "09:30",
@@ -130,8 +133,10 @@ test("rejects an already-reserved appointment slot", async (t) => {
 
 test("cancels the owned appointment and releases its slot", async (t) => {
   const doctor = makeDoctor();
+  const patientId = new mongoose.Types.ObjectId();
   const appointment = {
     _id: new mongoose.Types.ObjectId(),
+    patient: patientId,
     appointmentNo: "MS-TEST002",
     doctor,
     date: futureDate,
@@ -141,24 +146,21 @@ test("cancels the owned appointment and releases its slot", async (t) => {
     fee: 501,
     slotReserved: true,
     async save() {},
-  };
-  const query = {
-    populate: async (options) => {
+    async populate(options) {
       assert.equal(options.path, "doctor");
-      return appointment;
+      return this;
     },
   };
 
-  t.mock.method(Appointment, "findOne", (filter) => {
-    assert.equal(filter._id, appointment._id.toString());
-    assert.equal(filter.patient, "patient-id");
-    return query;
+  t.mock.method(Appointment, "findById", (id) => {
+    assert.equal(id, appointment._id.toString());
+    return Promise.resolve(appointment);
   });
 
   const res = createResponse();
   await cancelAppointment(
     {
-      auth: { userId: "patient-id" },
+      user: { id: patientId.toString() },
       params: { id: appointment._id.toString() },
     },
     res,
@@ -168,4 +170,41 @@ test("cancels the owned appointment and releases its slot", async (t) => {
   assert.equal(appointment.status, "cancelled");
   assert.equal(appointment.slotReserved, false);
   assert.equal(res.body.appointment._id, appointment._id.toString());
+});
+
+test("moves a doctor's appointment only to the next status", async (t) => {
+  const doctor = makeDoctor();
+  const appointment = {
+    _id: new mongoose.Types.ObjectId(),
+    appointmentNo: "MS-TEST003",
+    doctor,
+    date: futureDate,
+    timeSlot: "10:30",
+    visitType: "in-person",
+    status: "booked",
+    fee: 501,
+    async save() {},
+  };
+
+  t.mock.method(Doctor, "findOne", () => ({
+    populate: async () => doctor,
+  }));
+  t.mock.method(Appointment, "findOne", (query) => {
+    assert.equal(query._id, appointment._id.toString());
+    assert.equal(query.doctor, doctor._id);
+    return Promise.resolve(appointment);
+  });
+
+  const res = createResponse();
+  await updateAppointmentStatus(
+    {
+      user: { id: "doctor-user-id" },
+      params: { id: appointment._id.toString() },
+      body: { status: "checked-in" },
+    },
+    res,
+  );
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(appointment.status, "checked-in");
 });
