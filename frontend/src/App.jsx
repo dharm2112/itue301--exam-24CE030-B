@@ -7,6 +7,7 @@ import BookAppointmentPage from './pages/BookAppointmentPage.jsx'
 import MyAppointmentsPage from './pages/MyAppointmentsPage.jsx'
 
 const DoctorPanel = lazy(() => import('./pages/DoctorPanel.jsx'))
+const AdminPanel = lazy(() => import('./pages/AdminPanel.jsx'))
 
 function App() {
   return (
@@ -24,7 +25,7 @@ function App() {
           <Route
             path="/book"
             element={
-              <ProtectedRoute>
+              <ProtectedRoute requiredRole="patient">
                 <BookAppointmentPage />
               </ProtectedRoute>
             }
@@ -32,7 +33,7 @@ function App() {
           <Route
             path="/my-appointments"
             element={
-              <ProtectedRoute>
+              <ProtectedRoute requiredRole="patient">
                 <MyAppointmentsPage />
               </ProtectedRoute>
             }
@@ -42,6 +43,14 @@ function App() {
             element={
               <ProtectedRoute requiredRole="doctor">
                 <DoctorPanel />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin"
+            element={
+              <ProtectedRoute requiredRole="admin">
+                <AdminPanel />
               </ProtectedRoute>
             }
           />

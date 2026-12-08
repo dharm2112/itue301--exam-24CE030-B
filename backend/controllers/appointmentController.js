@@ -42,6 +42,33 @@ const getMyAppointments = async (req, res) => {
   });
 };
 
+const getDoctorAppointments = async (req, res) => {
+  const doctor = await Doctor.findOne({
+    user: req.user.id,
+    active: true,
+  }).populate("user", "name");
+
+  if (!doctor) {
+    return res
+      .status(404)
+      .json({ success: false, message: "Doctor profile not found." });
+  }
+
+  const appointments = await Appointment.find({ doctor: doctor._id })
+    .populate("patient", "name email phone")
+    .sort({ date: 1, timeSlot: 1 });
+
+  return res.status(200).json({
+    success: true,
+    appointments: appointments.map((appointment) => ({
+      ...serializeAppointment(appointment, doctor),
+      patientName: appointment.patient?.name || "Patient profile unavailable",
+      patientEmail: appointment.patient?.email || "",
+      patientPhone: appointment.patient?.phone || "",
+    })),
+  });
+};
+
 const bookAppointment = async (req, res) => {
   const { doctorId, date, timeSlot, visitType } = req.appointmentInput;
   const doctor = await Doctor.findOne({
@@ -203,6 +230,7 @@ const updateAppointmentStatus = async (req, res) => {
 module.exports = {
   bookAppointment,
   cancelAppointment,
+  getDoctorAppointments,
   getMyAppointments,
   serializeAppointment,
   updateAppointmentStatus,

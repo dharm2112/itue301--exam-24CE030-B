@@ -74,9 +74,13 @@ function LoginPage() {
           })
         : await login({ email, password: form.password })
 
-      navigate(user.role === 'doctor' ? '/doctor' : '/my-appointments', {
-        replace: true,
-      })
+      const homePath =
+        user.role === 'admin'
+          ? '/admin'
+          : user.role === 'doctor'
+            ? '/doctor'
+            : '/my-appointments'
+      navigate(homePath, { replace: true })
     } catch (error) {
       setServerError(
         error.response?.data?.message ||

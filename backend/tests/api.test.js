@@ -287,6 +287,53 @@ test("GET /appointments/my scopes and sorts appointments for the token owner", a
   assert.equal(result.body.appointments[0].doctorSpecialty, "Cardiology");
 });
 
+test("GET /appointments/doctor returns patient details for the signed-in doctor's appointments", async (t) => {
+  const doctorUserId = new mongoose.Types.ObjectId().toString();
+  const patientId = new mongoose.Types.ObjectId().toString();
+  const doctor = makeDoctor(doctorUserId);
+  const appointment = makeAppointment(doctor, patientId);
+  appointment.patient = {
+    _id: new mongoose.Types.ObjectId(patientId),
+    name: "Patient Example",
+    email: "patient@example.com",
+    phone: "9876543210",
+  };
+  const query = {
+    populate(path, fields) {
+      assert.equal(path, "patient");
+      assert.equal(fields, "name email phone");
+      return this;
+    },
+    sort: async (sortOrder) => {
+      assert.deepEqual(sortOrder, { date: 1, timeSlot: 1 });
+      return [appointment];
+    },
+  };
+  t.mock.method(Doctor, "findOne", (filter) => {
+    assert.equal(filter.user, doctorUserId);
+    assert.equal(filter.active, true);
+    return { populate: async () => doctor };
+  });
+  t.mock.method(Appointment, "find", (filter) => {
+    assert.equal(filter.doctor, doctor._id);
+    return query;
+  });
+  const baseUrl = await startApi(t);
+
+  const result = await request(baseUrl, "/api/v1/appointments/doctor", {
+    token: tokenFor("doctor", doctorUserId),
+  });
+
+  assert.equal(result.status, 200);
+  assert.equal(result.body.appointments.length, 1);
+  assert.equal(result.body.appointments[0].patientName, "Patient Example");
+  assert.equal(
+    result.body.appointments[0].patientEmail,
+    "patient@example.com",
+  );
+  assert.equal(result.body.appointments[0].appointmentNo, "MS-API-TEST");
+});
+
 test("PATCH /appointments/:id/cancel permits only the owner", async (t) => {
   const patientId = new mongoose.Types.ObjectId().toString();
   const appointment = makeAppointment(makeDoctor(), patientId);
@@ -350,6 +397,110 @@ test("PATCH /appointments/:id/status allows only the doctor's next transition", 
     },
   );
   assert.equal(invalidTransition.status, 409);
+});
+
+test("admin appointment updates release cancelled slots", async (t) => {
+  const appointment = makeAppointment(
+    makeDoctor(),
+    new mongoose.Types.ObjectId().toString(),
+  );
+  t.mock.method(Appointment, "findById", async (id) => {
+    assert.equal(id, appointment._id.toString());
+    return appointment;
+  });
+  const baseUrl = await startApi(t);
+
+  const result = await request(
+    baseUrl,
+    `/api/v1/admin/appointments/${appointment._id}/status`,
+    {
+      method: "PATCH",
+      token: tokenFor("admin"),
+      body: { status: "cancelled" },
+    },
+  );
+
+  assert.equal(result.status, 200);
+  assert.equal(result.body.appointment.status, "cancelled");
+  assert.equal(result.body.appointment.slotReserved, false);
+  assert.equal(appointment.slotReserved, false);
+});
+
+test("admin overview returns doctors, patients, appointment data, and totals", async (t) => {
+  const doctor = makeDoctor();
+  doctor.user.email = "doctor@example.com";
+  const patient = {
+    _id: new mongoose.Types.ObjectId(),
+    name: "Patient Example",
+    email: "patient@example.com",
+    phone: "9876543210",
+  };
+  const appointment = makeAppointment(doctor, patient._id.toString());
+  appointment.patient = patient;
+
+  t.mock.method(Doctor, "find", () => ({
+    populate(path, fields) {
+      assert.equal(path, "user");
+      assert.equal(fields, "name email");
+      return this;
+    },
+    sort: async (sortOrder) => {
+      assert.deepEqual(sortOrder, { createdAt: 1 });
+      return [doctor];
+    },
+  }));
+  t.mock.method(User, "find", (filter) => {
+    assert.deepEqual(filter, { role: "patient" });
+    return {
+      select(fields) {
+        assert.equal(fields, "name email phone createdAt");
+        return this;
+      },
+      sort: async (sortOrder) => {
+        assert.deepEqual(sortOrder, { createdAt: -1 });
+        return [patient];
+      },
+    };
+  });
+  t.mock.method(Appointment, "find", () => ({
+    populate(path, fields) {
+      if (typeof path === "string") {
+        assert.equal(path, "patient");
+        assert.equal(fields, "name email phone");
+      } else {
+        assert.equal(path.path, "doctor");
+      }
+      return this;
+    },
+    sort: async (sortOrder) => {
+      assert.deepEqual(sortOrder, { date: -1, timeSlot: 1 });
+      return [appointment];
+    },
+  }));
+  const baseUrl = await startApi(t);
+
+  const result = await request(baseUrl, "/api/v1/admin/overview", {
+    token: tokenFor("admin"),
+  });
+
+  assert.equal(result.status, 200);
+  assert.equal(result.body.stats.doctors, 1);
+  assert.equal(result.body.stats.patients, 1);
+  assert.equal(result.body.stats.appointments, 1);
+  assert.equal(result.body.doctors[0].name, "Dr. Test");
+  assert.equal(result.body.patients[0].email, "patient@example.com");
+  assert.equal(result.body.appointments[0].appointmentNo, "MS-API-TEST");
+});
+
+test("admin routes reject non-admin users", async (t) => {
+  const baseUrl = await startApi(t);
+
+  const result = await request(baseUrl, "/api/v1/admin/overview", {
+    token: tokenFor("patient"),
+  });
+
+  assert.equal(result.status, 403);
+  assert.equal(result.body.success, false);
 });
 
 test("authorization, malformed JSON, unknown routes, and request logging are consistent", async (t) => {

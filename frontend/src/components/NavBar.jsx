@@ -3,7 +3,14 @@ import { useAuth } from '../context/AuthContext.jsx'
 
 function NavBar() {
   const { user, token, role, logout } = useAuth()
-  const homePath = role === 'doctor' ? '/doctor' : role ? '/my-appointments' : '/'
+  const homePath =
+    role === 'admin'
+      ? '/admin'
+      : role === 'doctor'
+        ? '/doctor'
+        : role
+          ? '/my-appointments'
+          : '/'
 
   return (
     <header className="site-header">
@@ -38,6 +45,12 @@ function NavBar() {
           {token && role === 'doctor' && (
             <Link className="nav-link" to="/doctor">
               Doctor panel
+            </Link>
+          )}
+
+          {token && role === 'admin' && (
+            <Link className="nav-link" to="/admin">
+              Admin panel
             </Link>
           )}
 

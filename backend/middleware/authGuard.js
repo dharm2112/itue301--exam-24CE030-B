@@ -26,7 +26,7 @@ const authGuard = (req, res, next) => {
       typeof payload !== "object" ||
       typeof id !== "string" ||
       (payload.id && payload.sub && payload.id !== payload.sub) ||
-      !["patient", "doctor"].includes(payload.role)
+      !["patient", "doctor", "admin"].includes(payload.role)
     ) {
       return unauthorized(res, "The sign-in token is invalid.");
     }
