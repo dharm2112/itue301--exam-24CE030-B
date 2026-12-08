@@ -207,7 +207,7 @@ test("protected endpoints accept a valid bearer token", () => {
     });
 
     assert.equal(nextCalled, true);
-    assert.deepEqual(req.auth, { userId: "doctor-id" });
+    assert.deepEqual(req.auth, { userId: "doctor-id", role: "doctor" });
   } finally {
     if (originalSecret === undefined) {
       delete process.env.JWT_SECRET;

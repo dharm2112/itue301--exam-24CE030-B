@@ -1,4 +1,10 @@
-import { createContext, useContext, useState } from 'react'
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useMemo,
+  useState,
+} from 'react'
 import api from '../api/api.js'
 
 /* oxlint-disable react/only-export-components */
@@ -25,12 +31,12 @@ export function AuthProvider({ children }) {
     role: null,
   })
 
-  const login = async ({ email, password }) => {
+  const login = useCallback(async ({ email, password }) => {
     const { data } = await api.post('/auth/login', { email, password })
     return setAuthenticatedUser(data, setAuth)
-  }
+  }, [])
 
-  const register = async ({ name, email, password }) => {
+  const register = useCallback(async ({ name, email, password }) => {
     const { data } = await api.post('/auth/register', {
       name,
       email,
@@ -38,14 +44,18 @@ export function AuthProvider({ children }) {
     })
 
     return setAuthenticatedUser(data, setAuth)
-  }
+  }, [])
 
-  const logout = () => {
+  const logout = useCallback(() => {
     setAuth({ user: null, token: null, role: null })
-  }
+  }, [])
+  const contextValue = useMemo(
+    () => ({ ...auth, login, register, logout }),
+    [auth, login, register, logout],
+  )
 
   return (
-    <AuthContext.Provider value={{ ...auth, login, register, logout }}>
+    <AuthContext.Provider value={contextValue}>
       {children}
     </AuthContext.Provider>
   )

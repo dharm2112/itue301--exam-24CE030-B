@@ -1,25 +1,7 @@
-import { useState } from 'react'
-
-const DEMO_DOCTORS = [
-  {
-    id: 'dr-mehta',
-    name: 'Dr. Aanya Mehta',
-    specialty: 'Cardiology',
-    consultationFee: 500,
-  },
-  {
-    id: 'dr-shah',
-    name: 'Dr. Rohan Shah',
-    specialty: 'Dermatology',
-    consultationFee: 400,
-  },
-  {
-    id: 'dr-patel',
-    name: 'Dr. Mira Patel',
-    specialty: 'Paediatrics',
-    consultationFee: 600,
-  },
-]
+import { useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import api from '../api/api.js'
+import { useAuth } from '../context/AuthContext.jsx'
 
 const TIME_SLOTS = [
   '09:00',
@@ -41,6 +23,9 @@ function getLocalDateValue() {
 }
 
 function BookAppointmentPage() {
+  const [doctors, setDoctors] = useState([])
+  const [doctorsLoading, setDoctorsLoading] = useState(true)
+  const [doctorsError, setDoctorsError] = useState('')
   const [form, setForm] = useState({
     doctorId: '',
     date: '',
@@ -48,11 +33,48 @@ function BookAppointmentPage() {
     visitType: 'in-person',
   })
   const [errors, setErrors] = useState({})
-  const [bookingMessage, setBookingMessage] = useState('')
+  const [bookingError, setBookingError] = useState('')
+  const [appointmentNo, setAppointmentNo] = useState('')
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const { token, logout } = useAuth()
+  const navigate = useNavigate()
 
-  const selectedDoctor = DEMO_DOCTORS.find(
-    (doctor) => doctor.id === form.doctorId,
-  )
+  useEffect(() => {
+    let isCurrent = true
+
+    const loadDoctors = async () => {
+      setDoctorsLoading(true)
+      setDoctorsError('')
+
+      try {
+        const { data } = await api.get('/doctors')
+
+        if (!Array.isArray(data.doctors)) {
+          throw new Error('The doctors response is invalid.')
+        }
+
+        if (isCurrent) {
+          setDoctors(data.doctors)
+        }
+      } catch {
+        if (isCurrent) {
+          setDoctorsError('Unable to load doctors. Please try again.')
+        }
+      } finally {
+        if (isCurrent) {
+          setDoctorsLoading(false)
+        }
+      }
+    }
+
+    loadDoctors()
+
+    return () => {
+      isCurrent = false
+    }
+  }, [])
+
+  const selectedDoctor = doctors.find((doctor) => doctor._id === form.doctorId)
   const payableFee = selectedDoctor
     ? Math.round(
         selectedDoctor.consultationFee *
@@ -64,10 +86,11 @@ function BookAppointmentPage() {
     const { name, value } = event.target
     setForm((currentForm) => ({ ...currentForm, [name]: value }))
     setErrors((currentErrors) => ({ ...currentErrors, [name]: '' }))
-    setBookingMessage('')
+    setBookingError('')
+    setAppointmentNo('')
   }
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault()
 
     const nextErrors = {}
@@ -75,6 +98,8 @@ function BookAppointmentPage() {
 
     if (!form.doctorId) {
       nextErrors.doctorId = 'Select a doctor.'
+    } else if (!doctors.some((doctor) => doctor._id === form.doctorId)) {
+      nextErrors.doctorId = 'Select an available doctor.'
     }
     if (!form.date) {
       nextErrors.date = 'Choose an appointment date.'
@@ -89,14 +114,47 @@ function BookAppointmentPage() {
     }
 
     setErrors(nextErrors)
+    setBookingError('')
+    setAppointmentNo('')
 
-    if (Object.keys(nextErrors).length > 0) {
+    if (Object.keys(nextErrors).length > 0 || isSubmitting) {
       return
     }
 
-    setBookingMessage(
-      `Demo booking prepared with ${selectedDoctor.name} for ${form.date} at ${form.timeSlot}. Payable fee: ₹${payableFee}. It has not been sent to a server.`,
-    )
+    setIsSubmitting(true)
+
+    try {
+      const { data } = await api.post(
+        '/appointments',
+        {
+          doctorId: form.doctorId,
+          date: form.date,
+          timeSlot: form.timeSlot,
+          visitType: form.visitType,
+        },
+        { headers: { Authorization: `Bearer ${token}` } },
+      )
+
+      if (!data.appointment?.appointmentNo) {
+        throw new Error('The booking response did not include an appointment number.')
+      }
+
+      setAppointmentNo(data.appointment.appointmentNo)
+    } catch (requestError) {
+      if (requestError.response?.status === 401) {
+        logout()
+        navigate('/', { replace: true })
+        return
+      }
+
+      setBookingError(
+        requestError.response?.data?.message ||
+          requestError.message ||
+          'Unable to book this appointment. Please try again.',
+      )
+    } finally {
+      setIsSubmitting(false)
+    }
   }
 
   return (
@@ -131,14 +189,17 @@ function BookAppointmentPage() {
                 name="doctorId"
                 onChange={updateField}
                 value={form.doctorId}
+                disabled={doctorsLoading || doctors.length === 0}
                 aria-invalid={Boolean(errors.doctorId)}
                 aria-describedby={
                   errors.doctorId ? 'booking-doctor-error' : undefined
                 }
               >
-                <option value="">Select a doctor</option>
-                {DEMO_DOCTORS.map((doctor) => (
-                  <option key={doctor.id} value={doctor.id}>
+                <option value="">
+                  {doctorsLoading ? 'Loading doctors...' : 'Select a doctor'}
+                </option>
+                {doctors.map((doctor) => (
+                  <option key={doctor._id} value={doctor._id}>
                     {doctor.name} — {doctor.specialty} (₹
                     {doctor.consultationFee})
                   </option>
@@ -233,56 +294,84 @@ function BookAppointmentPage() {
 
             <div className="fee-summary" aria-live="polite">
               <div>
-                <span className="fee-label">Payable fee</span>
+                <span className="fee-label">Estimated payable fee</span>
                 <small>
                   {selectedDoctor
-                    ? `${form.visitType === 'video' ? '80%' : '100%'} of ₹${selectedDoctor.consultationFee}`
-                    : 'Select a doctor to see the fee'}
+                    ? `${form.visitType === 'video' ? '80%' : '100%'} of ₹${selectedDoctor.consultationFee}; final fee is confirmed by the server`
+                    : 'Select a doctor to see the estimate'}
                 </small>
               </div>
               <strong>{selectedDoctor ? `₹${payableFee}` : '—'}</strong>
             </div>
 
-            {bookingMessage && (
+            {doctorsError && (
+              <p className="error-banner" role="alert">
+                {doctorsError}
+              </p>
+            )}
+            {bookingError && (
+              <p className="error-banner" role="alert">
+                {bookingError}
+              </p>
+            )}
+            {appointmentNo && (
               <p className="success-message" role="status">
-                {bookingMessage}
+                Appointment booked successfully. Your appointment number is{' '}
+                <strong>{appointmentNo}</strong>.
               </p>
             )}
 
-            <button className="button button-primary button-full" type="submit">
-              Review demo booking
+            <button
+              className="button button-primary button-full"
+              disabled={isSubmitting || doctorsLoading || doctors.length === 0}
+              type="submit"
+            >
+              {isSubmitting ? 'Booking...' : 'Book appointment'}
             </button>
             <p className="form-footnote">
-              This is a frontend demonstration. No appointment is saved or sent
-              to the clinic yet.
+              The clinic server confirms availability and calculates the final
+              fee when you submit.
             </p>
           </form>
         </section>
 
         <aside className="doctor-list-panel">
-          <p className="eyebrow">Temporary sample data</p>
+          <p className="eyebrow">From the clinic directory</p>
           <h2>Available specialists</h2>
           <p className="muted-copy">
-            These example doctors and fees will later come from the doctors API.
+            Consultation fees are estimates; the server confirms the final fee
+            when an appointment is booked.
           </p>
-          <ul className="doctor-list">
-            {DEMO_DOCTORS.map((doctor) => (
-              <li className="doctor-list-item" key={doctor.id}>
-                <span className="doctor-avatar" aria-hidden="true">
-                  {doctor.name
-                    .replace('Dr. ', '')
-                    .split(' ')
-                    .map((part) => part[0])
-                    .join('')}
-                </span>
-                <span className="doctor-list-info">
-                  <strong>{doctor.name}</strong>
-                  <small>{doctor.specialty}</small>
-                </span>
-                <strong className="doctor-fee">₹{doctor.consultationFee}</strong>
-              </li>
-            ))}
-          </ul>
+          {doctorsLoading ? (
+            <p className="loading-message" role="status">
+              Loading doctors...
+            </p>
+          ) : doctorsError ? (
+            <p className="muted-copy">Doctor information is unavailable.</p>
+          ) : doctors.length === 0 ? (
+            <p className="muted-copy">No doctors are currently available.</p>
+          ) : (
+            <ul className="doctor-list">
+              {doctors.map((doctor) => (
+                <li className="doctor-list-item" key={doctor._id}>
+                  <span className="doctor-avatar" aria-hidden="true">
+                    {doctor.name
+                      .replace(/^Dr\.\s*/i, '')
+                      .split(' ')
+                      .map((part) => part[0])
+                      .join('')}
+                  </span>
+                  <span className="doctor-list-info">
+                    <strong>{doctor.name}</strong>
+                    <small>{doctor.specialty}</small>
+                  </span>
+                  <strong className="doctor-fee">
+                    ₹{doctor.consultationFee}
+                  </strong>
+                </li>
+              ))}
+            </ul>
+          )}
         </aside>
       </div>
     </main>

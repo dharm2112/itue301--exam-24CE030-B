@@ -5,6 +5,8 @@ const express = require("express");
 const connectDB = require("./config/db");
 const { getJwtSecret } = require("./config/jwt");
 const authRoutes = require("./routes/authRoutes");
+const appointmentRoutes = require("./routes/appointmentRoutes");
+const doctorRoutes = require("./routes/doctorRoutes");
 
 const app = express();
 const port = process.env.PORT || 5000;
@@ -33,6 +35,8 @@ app.get("/", (_req, res) => {
 });
 
 app.use("/api/v1/auth", authRoutes);
+app.use("/api/v1/doctors", doctorRoutes);
+app.use("/api/v1/appointments", appointmentRoutes);
 
 app.use((error, _req, res, _next) => {
   console.error("Request failed:", error.message);
