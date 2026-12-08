@@ -3,26 +3,35 @@ import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext.jsx'
 
 function LoginPage() {
+  const [mode, setMode] = useState('login')
   const [form, setForm] = useState({
+    name: '',
     email: '',
     password: '',
-    role: 'patient',
   })
   const [errors, setErrors] = useState({})
-  const { login, token } = useAuth()
+  const [serverError, setServerError] = useState('')
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const { login, register, token } = useAuth()
   const navigate = useNavigate()
+  const isRegistering = mode === 'register'
 
   const updateField = (event) => {
     const { name, value } = event.target
     setForm((currentForm) => ({ ...currentForm, [name]: value }))
     setErrors((currentErrors) => ({ ...currentErrors, [name]: '' }))
+    setServerError('')
   }
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault()
 
     const nextErrors = {}
     const email = form.email.trim()
+
+    if (isRegistering && form.name.trim().length < 2) {
+      nextErrors.name = 'Enter your name (at least 2 characters).'
+    }
 
     if (!email) {
       nextErrors.email = 'Enter your email address.'
@@ -31,13 +40,11 @@ function LoginPage() {
     }
 
     if (!form.password) {
-      nextErrors.password = 'Enter a password for the demonstration.'
-    } else if (form.password.length < 6) {
-      nextErrors.password = 'Use at least 6 characters.'
-    }
-
-    if (!form.role) {
-      nextErrors.role = 'Choose a demonstration role.'
+      nextErrors.password = 'Enter your password.'
+    } else if (form.password.length < 8) {
+      nextErrors.password = 'Use at least 8 characters.'
+    } else if (new TextEncoder().encode(form.password).length > 72) {
+      nextErrors.password = 'Keep your password within 72 UTF-8 bytes.'
     }
 
     setErrors(nextErrors)
@@ -46,10 +53,35 @@ function LoginPage() {
       return
     }
 
-    login(email, form.role)
-    navigate(form.role === 'doctor' ? '/doctor' : '/my-appointments', {
-      replace: true,
-    })
+    setIsSubmitting(true)
+    setServerError('')
+
+    try {
+      const user = isRegistering
+        ? await register({
+            name: form.name.trim(),
+            email,
+            password: form.password,
+          })
+        : await login({ email, password: form.password })
+
+      navigate(user.role === 'doctor' ? '/doctor' : '/my-appointments', {
+        replace: true,
+      })
+    } catch (error) {
+      setServerError(
+        error.response?.data?.message ||
+          'Could not connect to MediSlot. Check that the backend is running.',
+      )
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
+  const changeMode = (nextMode) => {
+    setMode(nextMode)
+    setErrors({})
+    setServerError('')
   }
 
   return (
@@ -71,26 +103,76 @@ function LoginPage() {
 
       <section className="panel login-panel" aria-labelledby="login-title">
         <p className="eyebrow">Welcome to MediSlot</p>
-        <h2 id="login-title">Sign in to continue</h2>
+        <h2 id="login-title">
+          {isRegistering ? 'Create your patient account' : 'Sign in to continue'}
+        </h2>
         <p className="muted-copy">
-          Use the temporary practical-exam login to explore the interface.
+          {isRegistering
+            ? 'Register to manage your clinic appointments.'
+            : 'Sign in with your registered email and password.'}
         </p>
 
+        <div className="auth-mode-switch" aria-label="Account action">
+          <button
+            aria-pressed={!isRegistering}
+            className={!isRegistering ? 'auth-mode-active' : ''}
+            onClick={() => changeMode('login')}
+            type="button"
+          >
+            Sign in
+          </button>
+          <button
+            aria-pressed={isRegistering}
+            className={isRegistering ? 'auth-mode-active' : ''}
+            onClick={() => changeMode('register')}
+            type="button"
+          >
+            Create account
+          </button>
+        </div>
+
         <div className="demo-notice" role="note">
-          <strong>Demonstration only:</strong> any valid email and a password
-          with at least 6 characters will work. Choose a role to test patient
-          or doctor access. This does not authenticate with a server and is not
-          secure authentication.
+          <strong>Database-backed account:</strong> registration creates a
+          patient account and the backend hashes its password. Doctor accounts
+          are provisioned by a trusted administrator; you cannot choose your
+          role here.
         </div>
 
         {token && (
           <p className="inline-notice" role="status">
-            You are already signed in. Log out before switching demonstration
-            roles.
+            You are already signed in. Log out before signing into another
+            account.
+          </p>
+        )}
+
+        {serverError && (
+          <p className="error-banner" role="alert">
+            {serverError}
           </p>
         )}
 
         <form className="form-stack" onSubmit={handleSubmit} noValidate>
+          {isRegistering && (
+            <label className="field">
+              <span>Full name</span>
+              <input
+                autoComplete="name"
+                name="name"
+                onChange={updateField}
+                placeholder="Your name"
+                type="text"
+                value={form.name}
+                aria-invalid={Boolean(errors.name)}
+                aria-describedby={errors.name ? 'login-name-error' : undefined}
+              />
+              {errors.name && (
+                <span className="field-error" id="login-name-error">
+                  {errors.name}
+                </span>
+              )}
+            </label>
+          )}
+
           <label className="field">
             <span>Email address</span>
             <input
@@ -113,11 +195,13 @@ function LoginPage() {
           <label className="field">
             <span>Password</span>
             <input
-              autoComplete="current-password"
-              minLength="6"
+              autoComplete={
+                isRegistering ? 'new-password' : 'current-password'
+              }
+              minLength="8"
               name="password"
               onChange={updateField}
-              placeholder="At least 6 characters"
+              placeholder="At least 8 characters"
               type="password"
               value={form.password}
               aria-invalid={Boolean(errors.password)}
@@ -132,23 +216,22 @@ function LoginPage() {
             )}
           </label>
 
-          <label className="field">
-            <span>Demonstration role</span>
-            <select name="role" onChange={updateField} value={form.role}>
-              <option value="patient">Patient</option>
-              <option value="doctor">Doctor</option>
-            </select>
-            {errors.role && <span className="field-error">{errors.role}</span>}
-          </label>
-
-          <button className="button button-primary button-full" type="submit">
-            Continue as {form.role}
+          <button
+            className="button button-primary button-full"
+            disabled={isSubmitting}
+            type="submit"
+          >
+            {isSubmitting
+              ? 'Please wait...'
+              : isRegistering
+                ? 'Create patient account'
+                : 'Sign in'}
           </button>
         </form>
 
         <p className="login-footnote">
-          Authentication for this page is held only in React state and resets
-          when the page reloads.
+          The JWT is kept in React memory and is cleared on logout or page
+          refresh. Sign in again after refreshing.
         </p>
       </section>
     </main>

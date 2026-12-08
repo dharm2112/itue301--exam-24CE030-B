@@ -1,7 +1,22 @@
 import { createContext, useContext, useState } from 'react'
+import api from '../api/api.js'
 
 /* oxlint-disable react/only-export-components */
 const AuthContext = createContext(null)
+
+const setAuthenticatedUser = async (data, setAuth) => {
+  const { data: profile } = await api.get('/auth/me', {
+    headers: { Authorization: `Bearer ${data.token}` },
+  })
+
+  setAuth({
+    user: profile.user,
+    token: data.token,
+    role: profile.user.role,
+  })
+
+  return profile.user
+}
 
 export function AuthProvider({ children }) {
   const [auth, setAuth] = useState({
@@ -10,19 +25,19 @@ export function AuthProvider({ children }) {
     role: null,
   })
 
-  const login = (email, role) => {
-    if (role !== 'patient' && role !== 'doctor') {
-      throw new Error('Choose a patient or doctor demonstration role.')
-    }
+  const login = async ({ email, password }) => {
+    const { data } = await api.post('/auth/login', { email, password })
+    return setAuthenticatedUser(data, setAuth)
+  }
 
-    const normalizedEmail = email.trim().toLowerCase()
-    const displayName = normalizedEmail.split('@')[0]
-
-    setAuth({
-      user: { email: normalizedEmail, name: displayName },
-      token: `demo-token-${role}-${Date.now()}`,
-      role,
+  const register = async ({ name, email, password }) => {
+    const { data } = await api.post('/auth/register', {
+      name,
+      email,
+      password,
     })
+
+    return setAuthenticatedUser(data, setAuth)
   }
 
   const logout = () => {
@@ -30,7 +45,7 @@ export function AuthProvider({ children }) {
   }
 
   return (
-    <AuthContext.Provider value={{ ...auth, login, logout }}>
+    <AuthContext.Provider value={{ ...auth, login, register, logout }}>
       {children}
     </AuthContext.Provider>
   )

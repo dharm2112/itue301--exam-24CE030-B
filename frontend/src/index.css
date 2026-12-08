@@ -251,6 +251,12 @@ select:focus-visible {
   background: var(--teal-dark);
 }
 
+.button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+  transform: none;
+}
+
 .button-outline {
   border-color: #b9d1d2;
   background: white;
@@ -375,6 +381,44 @@ select:focus-visible {
   border-color: #f4ddaa;
   background: #fffaf0;
   color: #795a1b;
+}
+
+.error-banner {
+  margin: 18px 0;
+  padding: 12px 14px;
+  border: 1px solid #edc3c3;
+  border-radius: 10px;
+  background: #fff3f3;
+  color: #9c3434;
+  font-size: 0.84rem;
+  line-height: 1.5;
+}
+
+.auth-mode-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+  margin: 20px 0 0;
+  padding: 4px;
+  border-radius: 11px;
+  background: #edf3f3;
+}
+
+.auth-mode-switch button {
+  min-height: 38px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #5e727c;
+  cursor: pointer;
+  font-size: 0.84rem;
+  font-weight: 650;
+}
+
+.auth-mode-switch button.auth-mode-active {
+  background: white;
+  box-shadow: 0 1px 4px rgb(23 45 58 / 12%);
+  color: var(--teal-dark);
 }
 
 .form-stack {
